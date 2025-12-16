@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import Sidebar from './components/Sidebar';
 import AuthModal from './components/AuthModal';
 import HomePage from './components/HomePage';
@@ -11,16 +11,19 @@ import AuditLogs from './components/AuditLogs';
 import DefensePanel from './components/DefensePanel';
 import { INITIAL_FILES, SESSION_KEY } from './constants';
 import { generateHash } from './utils/random';
+import OrgVerify from './components/OrgVerify';
 
 const App = () => {
   const [user, setUser] = useState(null);
   const [currentTab, setTab] = useState('home');
   const [isAuthModalOpen, setAuthModalOpen] = useState(false);
   const [restrictedMessage, setRestrictedMessage] = useState('');
+  const [toastMessage, setToastMessage] = useState('');
   const [purchases, setPurchases] = useState([]);
   const [txHistory, setTxHistory] = useState([]);
   const [explorerSelection, setExplorerSelection] = useState(null);
   const [txDetail, setTxDetail] = useState(null);
+  const toastTimerRef = useRef(null);
   const [files, setFiles] = useState(() =>
     INITIAL_FILES.map((file, idx) => ({
       currentHash: file.currentHash || file.originalHash || generateHash(),
@@ -43,13 +46,30 @@ const App = () => {
     else localStorage.removeItem(SESSION_KEY);
   }, [user]);
 
+  useEffect(() => () => {
+    if (toastTimerRef.current) clearTimeout(toastTimerRef.current);
+  }, []);
+
+  useEffect(() => {
+    if (user?.role !== 'organization') return undefined;
+    if (user?.orgStatus !== 'KYB_PENDING') return undefined;
+    const timer = setTimeout(() => {
+      setUser((prev) => (prev ? { ...prev, orgStatus: 'KYB_VERIFIED' } : prev));
+    }, 3000);
+    return () => clearTimeout(timer);
+  }, [user?.orgStatus, user?.role]);
+
   const isOrg = user?.role === 'organization';
+
+  const orgStatus = isOrg ? user?.orgStatus || 'CREATED' : null;
+  const walletStatus = isOrg ? user?.walletStatus || 'NONE' : null;
+  const hasBalance = (user?.credits || 0) > 0;
 
   const restrictedTabs = ['publish', 'analytics', 'audit', 'defense', 'biz-verify'];
 
   const handleNavigate = (nextTab) => {
     if (!user) {
-      if (['publish', 'analytics', 'audit', 'defense', 'biz-verify', 'wallet'].includes(nextTab)) {
+      if (['publish', 'analytics', 'audit', 'defense', 'biz-verify'].includes(nextTab)) {
         setRestrictedMessage('This feature is available for verified organizations only.');
         setAuthModalOpen(true);
         setTab('home');
@@ -64,6 +84,31 @@ const App = () => {
       setRestrictedMessage('This feature is available for verified organizations only.');
       setTab('home');
       return;
+    }
+
+    if (isOrg) {
+      if (nextTab === 'wallet' && orgStatus !== 'KYB_VERIFIED') {
+        setRestrictedMessage('Hoàn tất xác thực tổ chức để mở Ví & Dịch vụ.');
+        setTab('biz-verify');
+        return;
+      }
+
+      if (['publish', 'defense'].includes(nextTab)) {
+        const canPublish = orgStatus === 'KYB_VERIFIED' && walletStatus === 'ACTIVE' && hasBalance;
+        if (!canPublish) {
+          setRestrictedMessage('Cần KYB verified, ví active và số dư > 0 để phát hành.');
+          setTab(nextTab === 'defense' ? 'audit' : 'biz-verify');
+          return;
+        }
+      }
+
+      if (['analytics', 'audit'].includes(nextTab)) {
+        if (orgStatus !== 'KYB_VERIFIED') {
+          setRestrictedMessage('Cần hoàn tất KYB để xem báo cáo.');
+          setTab('biz-verify');
+          return;
+        }
+      }
     }
 
     setRestrictedMessage('');
@@ -100,16 +145,43 @@ const App = () => {
     setUser((prev) => (prev ? { ...prev, credits: (prev.credits || 0) + amount } : prev));
   };
 
+  const showToast = (message) => {
+    if (!message) return;
+    if (toastTimerRef.current) clearTimeout(toastTimerRef.current);
+    setToastMessage(message);
+    toastTimerRef.current = setTimeout(() => {
+      setToastMessage('');
+      toastTimerRef.current = null;
+    }, 3200);
+  };
+
+  const handleWalletUpdate = (updates = {}) => {
+    setUser((prev) => (prev ? { ...prev, ...updates } : prev));
+  };
+
+  const handleKybSubmit = () => {
+    setUser((prev) => (prev ? { ...prev, orgStatus: 'KYB_PENDING' } : prev));
+  };
+
   const handleSpendCredits = (amount) => {
     setUser((prev) => {
       if (!prev) return prev;
-      const next = Math.max(0, (prev.credits || 0) - amount);
+      const current = prev.credits || 0;
+      if (amount > current) {
+        showToast('Không đủ token. Vui lòng nạp thêm để mở nội dung.');
+        return prev;
+      }
+      const next = Math.max(0, current - amount);
       return { ...prev, credits: next };
     });
   };
 
   const handleRecordPurchase = (file, tier, txHash, block) => {
     if (!file || !tier) return;
+    if (user?.credits !== undefined && tier.price > (user?.credits || 0)) {
+      showToast('Không đủ token để mở nội dung này. Vui lòng nạp thêm.');
+      return;
+    }
     const timestamp = new Date().toISOString();
     const purchaseKey = `${file.id}-${tier.id}`;
     setPurchases((prev) => {
@@ -376,12 +448,13 @@ const App = () => {
               onSpendCredits={handleSpendCredits}
               purchases={purchases}
               onRecordPurchase={handleRecordPurchase}
+              onShowToast={showToast}
               selection={explorerSelection}
               onClearSelection={() => setExplorerSelection(null)}
               onNavigate={handleNavigate}
             />
           )}
-          {currentTab === 'wallet' && <WalletPage user={user} onAddCredits={handleAddCredits} />}
+          {currentTab === 'wallet' && <WalletPage user={user} onAddCredits={handleAddCredits} onWalletUpdate={handleWalletUpdate} />}
           {currentTab === 'audit' && isOrg && <AuditLogs files={files} />}
           {currentTab === 'defense' && isOrg && (
             <DefensePanel
@@ -391,13 +464,24 @@ const App = () => {
               onDefenseSubmit={handleDefenseSubmit}
             />
           )}
-          {currentTab === 'biz-verify' && isOrg && <div className="p-10 text-center text-slate-500">Tính năng này đã được tích hợp vào quy trình đăng ký.</div>}
+          {currentTab === 'biz-verify' && isOrg && <OrgVerify user={user} onSubmitKyb={handleKybSubmit} />}
 
           {!isOrg && ['publish', 'analytics', 'audit', 'defense', 'biz-verify'].includes(currentTab) && (
             <RestrictedNotice message="This feature is available for verified organizations only." />
           )}
         </div>
       </main>
+
+      {toastMessage && (
+        <div className="fixed top-20 right-5 z-[9999] pointer-events-none animate-in slide-in-from-right duration-200">
+          <div className="pointer-events-auto bg-white/90 backdrop-blur-md border border-slate-200/80 shadow-2xl shadow-amber-100/60 rounded-xl px-4 py-3 text-sm text-slate-800 flex items-center gap-2 min-w-[260px]">
+            <span className="h-2.5 w-2.5 rounded-full bg-amber-500 shadow-[0_0_0_4px_rgba(251,191,36,0.25)]"></span>
+            <span className="font-semibold text-slate-900">Thông báo</span>
+            <span className="text-slate-600">•</span>
+            <span className="text-slate-700 leading-tight">{toastMessage}</span>
+          </div>
+        </div>
+      )}
 
       {txDetail && <TxDetailModal tx={txDetail} />}
 

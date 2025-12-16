@@ -4,11 +4,16 @@ const sectionLabel = (text) => (
   <p className="px-3 text-[10px] font-bold text-slate-400 uppercase tracking-wider mb-1 mt-4">{text}</p>
 );
 
-const NavButton = ({ active, icon, label, onClick }) => (
+const NavButton = ({ active, icon, label, onClick, disabled }) => (
   <button
     onClick={onClick}
+    disabled={disabled}
     className={`w-full flex items-center gap-3 px-3 py-2 rounded-lg text-sm font-medium transition-colors ${
-      active ? 'bg-white text-indigo-700 shadow-sm' : 'text-slate-600 hover:bg-white hover:shadow-sm'
+      disabled
+        ? 'text-slate-400 bg-slate-100 cursor-not-allowed'
+        : active
+        ? 'bg-white text-indigo-700 shadow-sm'
+        : 'text-slate-600 hover:bg-white hover:shadow-sm'
     }`}
   >
     <Icon name={icon} size={18} /> {label}
@@ -45,6 +50,20 @@ const Sidebar = ({ user, currentTab, setTab, onOpenAuth }) => {
   }
 
   const isOrg = user.role === 'organization';
+  const status = isOrg ? user.orgStatus || 'CREATED' : null;
+  const walletStatus = isOrg ? user.walletStatus || 'NONE' : null;
+  const hasBalance = (user.credits || 0) > 0;
+
+  const sidebarStateLabel = () => {
+    if (!isOrg) return null;
+    if (status === 'CREATED') return { text: 'Chưa xác thực', tone: 'bg-amber-100 text-amber-700' };
+    if (status === 'EMAIL_VERIFIED') return { text: 'Chờ KYB', tone: 'bg-amber-100 text-amber-700' };
+    if (status === 'KYB_PENDING') return { text: 'KYB đang xét', tone: 'bg-amber-100 text-amber-700' };
+    if (status === 'KYB_VERIFIED' && walletStatus !== 'ACTIVE') return { text: 'Đã KYB - chưa có ví', tone: 'bg-blue-100 text-blue-700' };
+    if (status === 'KYB_VERIFIED' && walletStatus === 'ACTIVE' && !hasBalance) return { text: 'Ví active - nạp token', tone: 'bg-blue-100 text-blue-700' };
+    if (status === 'KYB_VERIFIED' && walletStatus === 'ACTIVE' && hasBalance) return { text: 'Verified Issuer', tone: 'bg-emerald-100 text-emerald-700' };
+    return { text: 'Tạm treo', tone: 'bg-red-100 text-red-700' };
+  };
 
   const userMenus = [
     {
@@ -80,32 +99,23 @@ const Sidebar = ({ user, currentTab, setTab, onOpenAuth }) => {
     {
       label: 'Quản trị',
       items: [
-        { key: 'biz-verify', icon: 'building-2', label: 'Xác thực & Cấp ví' },
-        { key: 'publish', icon: 'file-plus', label: 'Quản lý & Phát hành' },
-        { key: 'access', icon: 'shield', label: 'Phân tầng truy cập' },
+        { key: 'biz-verify', icon: 'building-2', label: 'Xác thực tổ chức', disabled: false },
+        { key: 'publish', icon: 'file-plus', label: 'Quản lý & Phát hành', disabled: !(status === 'KYB_VERIFIED' && walletStatus === 'ACTIVE' && hasBalance) },
       ],
     },
     {
       label: 'Phân tích',
-      items: [
-        { key: 'analytics', icon: 'bar-chart-3', label: 'Thống kê & Phân tích' },
-        { key: 'revenue', icon: 'coins', label: 'Doanh thu token' },
-        { key: 'buyer-insights', icon: 'users', label: 'Hành vi người mua' },
-      ],
+      items: [{ key: 'analytics', icon: 'bar-chart-3', label: 'Thống kê & Phân tích', disabled: status !== 'KYB_VERIFIED' }],
     },
     {
       label: 'Tài chính',
-      items: [
-        { key: 'wallet', icon: 'credit-card', label: 'Ví & Dịch vụ' },
-        { key: 'billing', icon: 'receipt', label: 'Billing history' },
-      ],
+      items: [{ key: 'wallet', icon: 'credit-card', label: 'Ví & Dịch vụ', disabled: status !== 'KYB_VERIFIED' }],
     },
     {
       label: 'Hệ thống',
       items: [
-        { key: 'explorer', icon: 'search', label: 'Cổng tra cứu (issuer view)' },
-        { key: 'audit', icon: 'activity', label: 'Hậu kiểm & Logs' },
-        { key: 'defense', icon: 'shield-check', label: 'Dispute & Defense' },
+        { key: 'explorer', icon: 'search', label: 'Cổng tra cứu (issuer view)', disabled: false },
+        { key: 'audit', icon: 'activity', label: 'Hậu kiểm & Logs', disabled: status !== 'KYB_VERIFIED' },
       ],
     },
   ];
@@ -121,10 +131,7 @@ const Sidebar = ({ user, currentTab, setTab, onOpenAuth }) => {
     audit: 'audit',
     defense: 'defense',
     'biz-verify': 'biz-verify',
-    access: 'publish',
     revenue: 'analytics',
-    'buyer-insights': 'analytics',
-    billing: 'wallet',
     library: 'library',
     history: 'transactions',
     settings: 'settings',
@@ -156,8 +163,11 @@ const Sidebar = ({ user, currentTab, setTab, onOpenAuth }) => {
                   {isOrg ? 'Organization' : 'User'}
                 </span>
                 {isOrg ? (
-                  <span className="text-[10px] font-bold px-1.5 py-0.5 rounded bg-emerald-100 text-emerald-700 flex items-center gap-1">
-                    <span className="h-2 w-2 rounded-full bg-emerald-500"></span> Verified
+                  <span
+                    className={`text-[10px] font-bold px-1.5 py-0.5 rounded flex items-center gap-1 ${sidebarStateLabel()?.tone} whitespace-normal leading-tight max-w-[96px]`}
+                  >
+                    <span className="h-2 w-2 rounded-full bg-current shrink-0"></span>
+                    <span className="break-words">{sidebarStateLabel()?.text}</span>
                   </span>
                 ) : null}
               </div>
@@ -184,6 +194,7 @@ const Sidebar = ({ user, currentTab, setTab, onOpenAuth }) => {
                 active={currentTab === tabMap[item.key]}
                 icon={item.icon}
                 label={item.label}
+                disabled={item.disabled}
                 onClick={() => handleNav(item.key)}
               />
             ))}

@@ -128,20 +128,6 @@ const Analytics = ({ files = [] }) => {
     ];
   }, [normalizedFiles]);
 
-  const trendPoints = useMemo(() => {
-    const days = Array.from({ length: 7 }).map((_, i) => {
-      const date = new Date();
-      date.setDate(date.getDate() - (6 - i));
-      const label = date.toLocaleDateString('vi-VN', { weekday: 'short' });
-      const count = normalizedFiles.filter((f) => {
-        const d = new Date(f.timestamp);
-        return d.toDateString() === date.toDateString();
-      }).length;
-      return { label, value: count };
-    });
-    return days;
-  }, [normalizedFiles]);
-
   const topDocs = useMemo(() => {
     return normalizedFiles
       .slice()
@@ -153,6 +139,19 @@ const Analytics = ({ files = [] }) => {
         return { name: f.name, sales };
       });
   }, [normalizedFiles]);
+
+  const trendPoints = useMemo(() => {
+    const totalSales = topDocs.reduce((acc, cur) => acc + cur.sales, 0) || 10;
+    const baseMax = Math.max(4, Math.round(totalSales / 20));
+    const days = Array.from({ length: 7 }).map((_, i) => {
+      const date = new Date();
+      date.setDate(date.getDate() - (6 - i));
+      const label = date.toLocaleDateString('vi-VN', { weekday: 'short' });
+      const value = pseudoRand(totalSales + i * 3, 0, baseMax);
+      return { label, value };
+    });
+    return days;
+  }, [topDocs]);
 
   const tierSplit = useMemo(() => {
     // Randomized split with bounds while keeping total 100

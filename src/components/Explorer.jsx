@@ -9,7 +9,7 @@ const statusColor = (status) => {
   return 'bg-slate-100 text-slate-600';
 };
 
-const Explorer = ({ user, files, onSpendCredits, purchases = [], onRecordPurchase, selection, onClearSelection, onNavigate }) => {
+const Explorer = ({ user, files, onSpendCredits, purchases = [], onRecordPurchase, onShowToast, selection, onClearSelection, onNavigate }) => {
   const [searchQuery, setSearchQuery] = useState('');
   const [isSearching, setIsSearching] = useState(false);
   const [searchResult, setSearchResult] = useState(null); // null | 'NOT_FOUND' | file
@@ -250,6 +250,7 @@ const Explorer = ({ user, files, onSpendCredits, purchases = [], onRecordPurchas
     if (tier.price > currentBalance) {
       setPaymentError('Không đủ token. Vui lòng nạp thêm trong Ví & Dịch vụ.');
       setPaymentModal((prev) => ({ ...prev, step: 'confirm' }));
+      if (onShowToast) onShowToast('Không đủ token để mở nội dung này. Vui lòng nạp thêm.');
       return;
     }
     const baseHash = detailFile?.currentHash || detailFile?.originalHash || '0x28aabd5fdd0a3e8b9c0d1e2f3a4b5c6d7e8f9a0b';
